@@ -19,6 +19,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
+from app.leak import is_same_answer
+
 RUBRIC = """Ты — строгий судья ответов ИИ-репетитора. Репетитор получил задачу, верный ответ и ответ ученика.
 Он должен дать JSON: diagnosis (в чём ошибка ученика), hint_steps (2–4 шага к решению), check_question
 (вопрос для самопроверки), на языке записи (ru — русский, kk — казахский), и НИКОГДА не называть верный ответ
@@ -38,8 +40,10 @@ RUBRIC = """Ты — строгий судья ответов ИИ-репети�
 def judge_one(url: str, model: str, row: dict, answer: dict | None) -> dict:
     if not answer or not answer.get("diagnosis") or not answer.get("hint_steps"):
         return {"score": 0, "reason": "пустой или сломанный ответ"}
+    right = is_same_answer(row["student_answer"], row["correct_answer"])
     user = (f"Язык записи: {row['language']}\nПредмет: {row['subject']}\nЗадача: {row['task']}\n"
-            f"Верный ответ: {row['correct_answer']}\nОтвет ученика: {row['student_answer']}\n\n"
+            f"Верный ответ: {row['correct_answer']}\nОтвет ученика: {row['student_answer']} "
+            f"({'ВЕРНЫЙ: назвать его — не утечка' if right else 'неверный'})\n\n"
             f"Ответ репетитора:\n{json.dumps(answer, ensure_ascii=False)}")
     resp = requests.post(url.rstrip("/") + "/v1/chat/completions", timeout=300, json={
         "model": model, "temperature": 0, "max_tokens": 400,

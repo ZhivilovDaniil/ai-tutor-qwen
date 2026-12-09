@@ -6,7 +6,7 @@ GGUF="$1"; shift || true
 LLAMA="${LLAMA_DIR:-$HOME/llama}"
 BIN="$(bash "$(dirname "$0")/setup_llamacpp.sh" "$LLAMA" | tail -n1)"
 PORT="${PORT:-8081}"
-LD_LIBRARY_PATH="$BIN" taskset -c 0-3 "$BIN/llama-server" -m "$GGUF" --host 127.0.0.1 --port "$PORT" \
+LD_LIBRARY_PATH="$BIN" taskset -c "${CPUS:-0-3}" "$BIN/llama-server" -m "$GGUF" --host 127.0.0.1 --port "$PORT" \
   -t 4 -c 4096 --log-disable &
 PID=$!
 trap 'kill $PID 2>/dev/null || true' EXIT

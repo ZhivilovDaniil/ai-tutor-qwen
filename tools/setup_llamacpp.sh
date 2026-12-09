@@ -13,6 +13,5 @@ if [ ! -f "$DEST/bin/.done" ]; then
   touch "$DEST/bin/.done"
 fi
 [ -d "$DEST/src" ] || git clone -q --depth 1 --branch "$TAG" https://github.com/ggml-org/llama.cpp "$DEST/src"
-pip install -q --no-deps "$DEST/src/gguf-py"
 BIN="$(dirname "$(find "$DEST/bin" -type f -name llama-server | head -n1)")"
 echo "$BIN"
