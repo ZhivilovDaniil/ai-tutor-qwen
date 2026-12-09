@@ -88,6 +88,47 @@ def test_tutor_json_mode_still_works():
     assert parsed and parsed.diagnosis and parsed.hint_steps
 
 
+class Seq(Fake):
+    """Заглушка /tutor: отдаёт ответы по очереди, запоминает температуру."""
+
+    def __init__(self, *texts):
+        super().__init__(None)
+        self.texts, self.temps = list(texts), []
+
+    def complete(self, messages, max_tokens=None, stop=None, temperature=0.0):
+        self.temps.append(temperature)
+        return self.texts.pop(0)
+
+    def generate(self, row, fewshot):
+        return self.complete([])
+
+
+GOOD = '{"diagnosis": "Ты сложил числители и знаменатели.", "hint_steps": ["Найди общий знаменатель", "Сложи числители"], "check_question": "Сколько будет 1/2 + 1/2?"}'
+
+
+def tutor_with(backend):
+    t = Tutor("rule")
+    t.backend = backend
+    return t
+
+
+def test_tutor_retries_broken_json_with_temperature():
+    b = Seq('{"diagnosis": "Ты', GOOD)
+    parsed, _ = tutor_with(b).answer(TASK)
+    assert parsed.hint_steps == ["Найди общий знаменатель", "Сложи числители"] and b.temps == [0.0, 0.7]
+
+
+def test_tutor_falls_back_to_template_in_record_language():
+    kk = {**TASK, "language": "kk"}
+    parsed, _ = tutor_with(Seq(GOOD, "мусор")).answer(kk)  # русский ответ на kk-запись, затем сломанный
+    assert parsed.diagnosis and parsed.hint_steps and any(ch in "әғқңөұүһі" for ch in parsed.text())
+
+
+def test_tutor_good_answer_is_not_retried():
+    b = Seq(GOOD)
+    assert tutor_with(b).answer(TASK)[0].diagnosis and b.temps == [0.0]
+
+
 def test_training_dialogs_never_leak():
     rnd = random.Random(0)
     with open("data/train.csv", encoding="utf-8") as f:

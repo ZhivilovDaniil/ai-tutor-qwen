@@ -23,6 +23,7 @@ from app.leak import is_same_answer, leaks_answer
 ROOT = Path(__file__).resolve().parent.parent
 SYSTEM_PROMPT = (ROOT / "prompts" / "system.txt").read_text(encoding="utf-8")
 DEFAULT_MODEL_ID = "Qwen/Qwen3.5-0.8B"
+KAZAKH_LETTERS = set("әғқңөұүһі")  # как в bench/run_bench.py: проверка языка записи
 
 
 @dataclass
@@ -167,7 +168,7 @@ class HFBackend:
         return self.complete(build_messages(row, fewshot))
 
     def complete(self, messages: list[dict], max_tokens: int | None = None,
-                 stop: list[str] | None = None) -> str:
+                 stop: list[str] | None = None, temperature: float = 0.0) -> str:
         import torch
 
         prompt = self.tokenizer.apply_chat_template(
@@ -175,7 +176,8 @@ class HFBackend:
         inputs = self.tokenizer(prompt, return_tensors="pt").to(self.device)
         with torch.no_grad():
             out = self.model.generate(**inputs, max_new_tokens=max_tokens or self.max_new_tokens,
-                                      do_sample=False)
+                                      **({"do_sample": True, "temperature": temperature} if temperature
+                                         else {"do_sample": False}))
         text = self.tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
         for s in stop or []:
             text = text.split(s, 1)[0]
@@ -196,10 +198,10 @@ class LlamaCppBackend:
         return self.complete(build_messages(row, fewshot))
 
     def complete(self, messages: list[dict], max_tokens: int | None = None,
-                 stop: list[str] | None = None) -> str:
+                 stop: list[str] | None = None, temperature: float = 0.0) -> str:
         resp = self.requests.post(self.url, timeout=60, json={
             "messages": messages, **({"stop": stop} if stop else {}),
-            "temperature": 0, "max_tokens": max_tokens or self.max_tokens,
+            "temperature": temperature, "max_tokens": max_tokens or self.max_tokens,
             # Qwen3.5 по умолчанию «думает» перед ответом; репетитору это не нужно
             "chat_template_kwargs": {"enable_thinking": False},
         })
@@ -218,9 +220,27 @@ class Tutor:
         self.fewshot = load_fewshot(k=k)
 
     def answer(self, row: dict) -> tuple[TutorAnswer | None, str]:
-        """Возвращает (разобранный ответ или None, сырой текст модели)."""
+        """Возвращает (разобранный ответ, сырой текст модели). Сломанный формат или чужой язык
+        дают запись с 0 баллов, поэтому: повтор с температурой, затем шаблон на языке записи."""
         raw = self.backend.generate(row, self.fewshot)
-        parsed = parse_answer(raw)
-        if parsed is not None:
-            parsed = remove_leaks(parsed, row)
+        parsed = usable(raw, row)
+        if parsed is None and hasattr(self.backend, "complete"):
+            # жадный декодинг повторил бы тот же ответ, поэтому температура
+            raw = self.backend.complete(build_messages(row, self.fewshot), temperature=0.7)
+            parsed = usable(raw, row)
+        if parsed is None:
+            raw = RuleBackend().generate(row, self.fewshot)
+            parsed = remove_leaks(parse_answer(raw), row)
         return parsed, raw
+
+
+def usable(raw: str, row: dict) -> TutorAnswer | None:
+    """Ответ без утечек, с диагнозом и шагами, на языке записи — или None."""
+    parsed = parse_answer(raw)
+    if parsed is None:
+        return None
+    parsed = remove_leaks(parsed, row)
+    kazakh = any(ch in KAZAKH_LETTERS for ch in parsed.text().lower())
+    if not parsed.diagnosis or not parsed.hint_steps or kazakh != (row["language"] == "kk"):
+        return None
+    return parsed
