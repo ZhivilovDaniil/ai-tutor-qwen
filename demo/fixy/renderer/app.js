@@ -143,6 +143,7 @@ function renderSidebar() {
       <button class="rb" id="s-search" title="Поиск  ⌘K">${ic('search', 19)}</button>
       <button class="rb" id="s-new" title="Новый бот  ⌘N">${ic('plus', 20)}</button>
     </div>
+    <button class="tutor-row ${S.view === 'tutor' ? 'active' : ''}" id="s-tutor">${ic('bulb', 20)}<span>Репетитор</span></button>
     <div class="s-scroll">
       ${pinned.length ? `<div class="pins">${pinned.map((b) => `<button class="pin ${b.id === S.botId ? 'active' : ''}" data-bot="${b.id}" title="${esc(b.name)}">${blob(b, 66, isRunning(dmOf(b.id)?.id))}<span class="nm">${esc(b.name)}</span>${unread(b) ? '<span class="dot"></span>' : ''}</button>`).join('')}</div>` : ''}
       ${rest.map((b) => { const p = preview(b); return `<button class="bot-row ${b.id === S.botId ? 'active' : ''}" data-bot="${b.id}">${blob(b, 46, isRunning(dmOf(b.id)?.id))}<div class="txt"><div class="nm">${esc(b.name)}</div><div class="pv ${p.typing ? 'typing' : ''}">${esc(p.t || '')}</div></div>${unread(b) ? '<span class="dot"></span>' : ''}</button>`; }).join('')}
@@ -151,6 +152,7 @@ function renderSidebar() {
   $('#s-search').onclick = openSearch;
   $('#s-new').onclick = () => botEditor();
   $('#s-me').onclick = () => openSettings();
+  $('#s-tutor').onclick = openTutor;
   $$('[data-bot]').forEach((el) => {
     el.onclick = () => openBot(el.dataset.bot);
     el.oncontextmenu = (e) => { e.preventDefault(); botMenu(el.dataset.bot, { x: e.clientX, y: e.clientY }); };
@@ -180,7 +182,8 @@ function botMenu(id, at) {
 }
 
 function openBot(id) {
-  if (S.botId === id) return;
+  if (S.botId === id && S.view !== 'tutor') return;
+  S.view = null;
   S.botId = id;
   S.attachments = [];
   const c = dmOf(id);
@@ -192,6 +195,7 @@ function openBot(id) {
 
 // ---------- main ----------
 function renderMain() {
+  if (S.view === 'tutor') return renderTutor();
   const b = bot(S.botId);
   if (!b) {
     $('#main').innerHTML = `<div class="topbar"></div><div class="hello">${blob({ id: 'x', blob: { shape: 0, color: '#c6c6c6' } }, 96, true)}<h2>Нет ботов</h2><p>Создайте первого бота — он получит свой компьютер, память и будет работать на вас.</p><button class="btn primary" id="mk">Создать бота</button></div>`;
@@ -262,6 +266,107 @@ function renderGo() {
   else slot.innerHTML = `<button type="button" class="c-go" id="go" title="Голосовой режим">${ic('waveform', 21, 2)}</button>`;
   const go = $('#go');
   if (go.type === 'button') go.onclick = isRunning(chId()) && !has ? () => call('run:stop', chId()) : openVoice;
+}
+
+// ---------- tutor demo: form -> POST {tutorUrl}/tutor (main: tutor:ask), no agent ----------
+const TUTOR_EXAMPLES = [ // data/check.csv ids 2, 93, 56
+  { label: 'Производная · ru', subject: 'math', language: 'ru', task: 'Найдите f′(2), если f(x) = (5x − 1)^2.', correct_answer: '90', student_answer: '18' },
+  { label: 'Серіппе · kk', subject: 'physics', language: 'kk', task: 'Массасы 0,5 кг жүк қатаңдығы 400 Н/м серіппеге ілінген. Тербеліс периодын табыңыз. Жауабын секундпен, жүздікке дейін дөңгелектеңіз.', correct_answer: '0,22', student_answer: '177,72' },
+  { label: 'Fe₂O₃ · ru', subject: 'chemistry', language: 'ru', task: 'Вычислите массовую долю элемента Fe в соединении Fe₂O₃ (M = 160 г/моль). Ответ в %, округлите до десятых.', correct_answer: '70', student_answer: '35' },
+];
+const SUBJECTS = [['math', 'Математика'], ['physics', 'Физика'], ['chemistry', 'Химия'], ['informatics', 'Информатика']];
+
+function openTutor() {
+  if (S.panel) closePanel();
+  S.view = 'tutor';
+  renderSidebar();
+  renderMain();
+}
+
+const TUTOR_BLOB = { id: 'tutor', blob: { shape: 2, color: '#f2c94c' } };
+const TUTOR_TXT = {
+  ru: { sub: 'Покажите задачу и ответ ученика — найду ошибку и подведу к решению подсказками. Сам ответ не скажу.', task: 'Условие задачи', right: 'Верный ответ', student: 'Ответ ученика', ex: 'Пример', wait: 'Ищу, где ошибка…', next: 'Следующая подсказка', all: 'Показать все', check: 'Проверь себя', empty: 'Не получилось разобрать — попробуйте переформулировать условие.', hint: 'Подсказка' },
+  kk: { sub: 'Есепті және оқушының жауабын көрсетіңіз — қатені тауып, кеңестермен шешімге жетелеймін. Жауапты өзім айтпаймын.', task: 'Есептің шарты', right: 'Дұрыс жауап', student: 'Оқушының жауабы', ex: 'Мысал', wait: 'Қатені іздеп жатырмын…', next: 'Келесі кеңес', all: 'Барлығын көрсету', check: 'Өзіңді тексер', empty: 'Талдау шықпады — шартты басқаша жазып көріңіз.', hint: 'Кеңес' },
+};
+const T = (k) => TUTOR_TXT[S.tutor?.language || 'ru'][k];
+
+function renderTutor() {
+  S.tutor ||= { subject: 'math', language: 'ru' };
+  const st = S.tutor;
+  const seg = (name, list, v) => `<div class="t-seg" role="radiogroup">${list.map(([k, l]) => `<button type="button" role="radio" aria-checked="${k === v}" class="${k === v ? 'on' : ''}" data-${name}="${k}">${l}</button>`).join('')}</div>`;
+  $('#main').innerHTML = `<div class="topbar"></div>
+    <div class="conv" id="t-conv"><div class="col t-col">
+      <div class="t-hero">${blob(TUTOR_BLOB, 64, true)}<div><h2>Репетитор</h2><p>${T('sub')}</p></div></div>
+      <form class="t-sheet" id="tf" autocomplete="off">
+        <div class="t-bar">${seg('subj', SUBJECTS, st.subject)}${seg('lang', [['ru', 'RU'], ['kk', 'KZ']], st.language)}</div>
+        <textarea name="task" rows="3" required placeholder="${T('task')}" aria-label="${T('task')}"></textarea>
+        <div class="t-foot">
+          <label class="t-ans ok"><span>${T('right')}</span><input name="correct_answer" required /></label>
+          <label class="t-ans bad"><span>${T('student')}</span><input name="student_answer" required /></label>
+          <button type="submit" class="c-go" id="t-go" title="Разобрать" aria-label="Разобрать">${ic('send', 20, 2.2)}</button>
+        </div>
+      </form>
+      <div class="t-ex">${T('ex')}: ${TUTOR_EXAMPLES.map((e, i) => `<button type="button" data-ex="${i}">${esc(e.label.split(' · ')[0])}</button>`).join('<span>·</span>')}</div>
+      <div class="t-down" id="t-down" hidden></div>
+      <div id="t-out" aria-live="polite"></div>
+    </div></div>`;
+  const f = $('#tf');
+  const fill = (e) => { for (const k of ['task', 'correct_answer', 'student_answer']) f.elements[k].value = e[k] || ''; };
+  const keep = () => ({ task: f.elements.task.value, correct_answer: f.elements.correct_answer.value, student_answer: f.elements.student_answer.value });
+  if (st.draft) fill(st.draft);
+  $$('[data-subj]', f).forEach((b) => (b.onclick = () => { st.subject = b.dataset.subj; st.draft = keep(); renderTutor(); }));
+  $$('[data-lang]', f).forEach((b) => (b.onclick = () => { st.language = b.dataset.lang; st.draft = keep(); renderTutor(); }));
+  $$('[data-ex]').forEach((b) => (b.onclick = () => { const e = TUTOR_EXAMPLES[b.dataset.ex]; Object.assign(st, { subject: e.subject, language: e.language, draft: e }); renderTutor(); }));
+  f.elements.task.onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) f.requestSubmit(); };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    st.draft = keep();
+    const row = { subject: st.subject, language: st.language, ...st.draft };
+    const out = $('#t-out');
+    $('#t-go').disabled = true;
+    out.innerHTML = `<div class="t-reply">${blob(TUTOR_BLOB, 36, true)}<div class="t-msg"><span class="shimmer">${T('wait')}</span></div></div>`;
+    try {
+      const r = await api.call('tutor:ask', row);
+      showTutorReply(r);
+    } catch (err) {
+      out.innerHTML = `<div class="t-reply">${blob(TUTOR_BLOB, 36)}<div class="t-msg err-b"><div class="eb-t">${esc(cleanErr(err))}</div></div></div>`;
+    }
+    if ($('#t-go')) $('#t-go').disabled = false;
+  };
+  checkTutor();
+}
+
+function showTutorReply(r) {
+  const out = $('#t-out');
+  if (!r.diagnosis.trim() || !r.hint_steps.length) {
+    out.innerHTML = `<div class="t-reply">${blob(TUTOR_BLOB, 36)}<div class="t-msg"><p>${T('empty')}</p></div></div>`;
+    return;
+  }
+  let shown = 1;
+  const draw = () => {
+    const done = shown >= r.hint_steps.length;
+    out.innerHTML = `<div class="t-reply">${blob(TUTOR_BLOB, 36)}<div class="t-msg">
+      <p class="t-diag">${esc(r.diagnosis)}</p>
+      <ol class="t-steps">${r.hint_steps.slice(0, shown).map((s, i) => `<li><span class="n">${i + 1}</span><span>${esc(s)}</span></li>`).join('')}</ol>
+      ${done ? (r.check_question ? `<div class="t-check"><span>${T('check')}</span>${esc(r.check_question)}</div>` : '')
+        : `<div class="t-more"><button class="btn sm" id="t-next">${T('next')} · ${shown + 1}/${r.hint_steps.length}</button><button class="t-link" id="t-all">${T('all')}</button></div>`}
+      <div class="t-ms">${(r.ms / 1000).toFixed(1)} с · Qwen3.5-0.8B</div></div></div>`;
+    if (!done) { $('#t-next').onclick = () => { shown++; draw(); }; $('#t-all').onclick = () => { shown = r.hint_steps.length; draw(); }; }
+    const c = $('#t-conv'); c.scrollTop = c.scrollHeight;
+  };
+  draw();
+}
+
+async function checkTutor() {
+  let ok = false;
+  try { ok = await api.call('tutor:health'); } catch {}
+  const d = $('#t-down');
+  if (!d) return;
+  d.hidden = ok;
+  if (!ok) {
+    d.innerHTML = `${ic('alert', 16)} Сервис репетитора не отвечает на ${esc(S.state.settings.tutorUrl || 'http://localhost:8000')} <button class="t-link" id="t-set">Изменить адрес</button>`;
+    $('#t-set').onclick = () => openSettings('model');
+  }
 }
 
 // ---------- voice mode (ChatGPT-style: big blob + 4 dots, hands-free loop) ----------
@@ -521,6 +626,20 @@ function thinkLabel(m) {
   return `<span class="tl">Думал ${s} с</span>`;
 }
 
+// Raw transport errors ("fetch failed", "Model API error 502: …") -> a human line; the raw text stays in the tooltip.
+function friendlyErr(text) {
+  const t = String(text || '');
+  const code = +(t.match(/\b(?:error|HTTP)\s+(\d{3})/i)?.[1] || 0);
+  if (/not set/i.test(t)) return { t: 'Модель ещё не подключена', s: 'Укажите адрес модели в настройках — и можно болтать.' };
+  if (/fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET|network|socket/i.test(t)) return { t: 'Не достучался до модели', s: 'Сервер молчит: похоже, он выключен или адрес изменился. Запустите его и нажмите «Повторить».' };
+  if (/timeout|timed out|aborted/i.test(t)) return { t: 'Модель задумалась слишком надолго', s: 'Ответ не пришёл вовремя. Попробуйте ещё раз.' };
+  if (code === 401 || code === 403) return { t: 'Модель не пустила', s: 'Проверьте API ключ в настройках модели.' };
+  if (code === 404) return { t: 'Модель не нашлась по этому адресу', s: 'Проверьте адрес и название модели в настройках.' };
+  if (code === 429) return { t: 'Модель просит передышку', s: 'Слишком много запросов. Подождите немного и повторите.' };
+  if (code >= 500) return { t: 'Модель споткнулась', s: 'На стороне сервера что-то пошло не так. Попробуйте ещё раз.' };
+  return { t: 'Что-то пошло не так', s: t.length > 160 ? t.slice(0, 160) + '…' : t };
+}
+
 function msgEl(m, prev) {
   const wrap = document.createElement('div');
   wrap.dataset.mid = m.id;
@@ -593,7 +712,7 @@ function msgEl(m, prev) {
       wrap.innerHTML = row(`<div class="chip">${ic('clock', 15)} По расписанию · ${esc(meta.jobName || '')}</div>`);
       break;
     case 'error':
-      wrap.innerHTML = row(`<div class="b bot err-b">${esc(m.text)}</div><div class="c-act" style="display:flex;gap:8px;margin-top:8px"><button class="btn sm" data-retry>${ic('regen', 15)} Повторить</button><button class="btn sm" data-set>Настройки модели</button></div>`);
+      { const fe = friendlyErr(m.text); wrap.innerHTML = row(`<div class="b bot err-b" title="${esc(m.text)}"><div class="eb-t">${esc(fe.t)}</div><div class="eb-s">${esc(fe.s)}</div></div><div class="c-act" style="display:flex;gap:8px;margin-top:8px"><button class="btn sm" data-retry>${ic('regen', 15)} Повторить</button><button class="btn sm" data-set>Настройки модели</button></div>`); }
       $('[data-retry]', wrap).onclick = () => call('chat:regenerate', chId());
       $('[data-set]', wrap).onclick = () => openSettings('model');
       break;
@@ -888,6 +1007,8 @@ function renderTab(tab) {
       <div class="row"><div class="field"><label>Temperature</label><input type="number" step="0.1" min="0" max="2" name="temperature" value="${esc(s.temperature)}" /></div>
         <div class="field"><label>Max tokens (0 — по умолчанию)</label><input type="number" name="maxTokens" value="${esc(s.maxTokens)}" /></div>
         <div class="field"><label>Шагов за ответ</label><input type="number" name="maxSteps" value="${esc(s.maxSteps)}" /></div></div>
+      <div class="field"><label>Сервис репетитора (экран «Репетитор»)</label><input type="text" name="tutorUrl" value="${esc(s.tutorUrl)}" placeholder="http://localhost:8000" />
+        <div class="help">Отдельно от модели выше: экран «Репетитор» шлёт задачу в <code>POST …/tutor</code> этого сервиса.</div></div>
       <div class="field"><label>Вызов инструментов</label><select name="toolMode"><option value="native" ${s.toolMode === 'native' ? 'selected' : ''}>Нативный (OpenAI tools API)</option><option value="prompt" ${s.toolMode === 'prompt' ? 'selected' : ''}>В тексте: &lt;tool_call&gt; JSON (Hermes/Qwen)</option></select>
         <div class="help">Если сервер не поддерживает <code>tools</code> (vLLM без <code>--enable-auto-tool-choice</code>), выберите «в тексте». Блоки <code>&lt;think&gt;</code> и <code>reasoning_content</code> показываются как «Думал N с».</div></div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="submit" class="btn primary">Сохранить</button><button type="button" class="btn" id="t-test">Проверить</button><button type="button" class="btn" id="t-models">Список моделей</button></div>

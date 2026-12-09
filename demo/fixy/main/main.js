@@ -209,6 +209,41 @@ app.whenReady().then(() => {
     await agent.onUserMessage(channelId, text);
     return store.msgs(channelId).slice(before).filter((m) => m.author !== 'user' && m.kind === 'text' && m.text).map((m) => m.text).join('\n\n');
   });
+  // ---- tutor demo: plain HTTP to the team's tutor service (POST /tutor), no agent, no LLM prompt ----
+  const tutorBase = () => {
+    const u = String(store.data.settings.tutorUrl || 'http://localhost:8000').trim().replace(/\/+$/, '');
+    if (!/^https?:\/\/[^\s]+$/.test(u)) throw new Error('Адрес репетитора должен начинаться с http:// или https://');
+    return u;
+  };
+  const tutorFetch = async (path, init, ms) => {
+    const base = tutorBase();
+    try {
+      return await fetch(base + path, { ...init, signal: AbortSignal.timeout(ms) });
+    } catch (e) {
+      if (e.name === 'TimeoutError') throw new Error(`Репетитор думал дольше ${ms / 1000} с — по правилам это пустой ответ`);
+      throw new Error(`Репетитор недоступен по адресу ${base}. Запущен ли сервис?`);
+    }
+  };
+  handle('tutor:health', async () => {
+    const res = await tutorFetch('/health', {}, 4000);
+    return res.ok;
+  });
+  handle('tutor:ask', async (row) => {
+    const body = {};
+    for (const k of ['subject', 'language', 'task', 'correct_answer', 'student_answer']) body[k] = String(row?.[k] ?? '').trim();
+    const t0 = Date.now();
+    const ask = () => tutorFetch('/tutor', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 30000);
+    let res = await ask();
+    if (res.status >= 500) res = await ask(); // one retry: a live demo should survive a single server hiccup
+    if (!res.ok) throw new Error(`Сервис репетитора ответил ошибкой ${res.status}`);
+    const j = await res.json();
+    return {
+      diagnosis: typeof j.diagnosis === 'string' ? j.diagnosis : '',
+      hint_steps: Array.isArray(j.hint_steps) ? j.hint_steps.map(String) : [],
+      check_question: typeof j.check_question === 'string' ? j.check_question : '',
+      ms: Date.now() - t0,
+    };
+  });
   handle('meeting:contribute', (p) => agent.meetingContribute(p));
   handle('meeting:end', (p) => { agent.meetingEnd(p); return true; });
 

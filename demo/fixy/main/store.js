@@ -27,6 +27,7 @@ function defaultData() {
       voiceLanguage: '',
       approvals: { send: true, spend: true, delete: true, publish: true },
       autoOpenComputer: true,
+      tutorUrl: 'http://localhost:8000', // team tutor service (POST /tutor), not the agent LLM
     },
     bots: [
       {
