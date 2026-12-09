@@ -58,7 +58,7 @@ async function init() {
   document.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); }
-    if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); botEditor(); }
+    if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); newChat(); }
     if (mod && e.key === ',') { e.preventDefault(); openSettings(); }
     if (e.key === 'Escape') { if (VM.on) closeVoice(); else if ($('.pop')) closePop(); else if (S.modal) closeModal(); }
   });
@@ -141,7 +141,7 @@ function renderSidebar() {
   $('#sidebar').innerHTML = `
     <div class="s-top">
       <button class="rb" id="s-search" title="Поиск  ⌘K">${ic('search', 19)}</button>
-      <button class="rb" id="s-new" title="Новый бот  ⌘N">${ic('plus', 20)}</button>
+      <button class="rb" id="s-new" title="Новый чат  ⌘N">${ic('plus', 20)}</button>
     </div>
     <button class="tutor-row ${S.view === 'tutor' ? 'active' : ''}" id="s-tutor">${ic('bulb', 20)}<span>Репетитор</span></button>
     <div class="s-scroll">
@@ -150,7 +150,7 @@ function renderSidebar() {
     </div>
     <div class="s-foot"><button class="me-row" id="s-me"><span class="initials">${esc(initials(S.state.settings.userName))}</span><span>${esc(S.state.settings.userName)}</span></button></div>`;
   $('#s-search').onclick = openSearch;
-  $('#s-new').onclick = () => botEditor();
+  $('#s-new').onclick = newChat;
   $('#s-me').onclick = () => openSettings();
   $('#s-tutor').onclick = openTutor;
   $$('[data-bot]').forEach((el) => {
@@ -198,8 +198,8 @@ function renderMain() {
   if (S.view === 'tutor') return renderTutor();
   const b = bot(S.botId);
   if (!b) {
-    $('#main').innerHTML = `<div class="topbar"></div><div class="hello">${blob({ id: 'x', blob: { shape: 0, color: '#c6c6c6' } }, 96, true)}<h2>Нет ботов</h2><p>Создайте первого бота — он получит свой компьютер, память и будет работать на вас.</p><button class="btn primary" id="mk">Создать бота</button></div>`;
-    $('#mk').onclick = () => botEditor();
+    $('#main').innerHTML = `<div class="topbar"></div><div class="hello">${blob({ id: 'x', blob: { shape: 0, color: '#c6c6c6' } }, 96, true)}<h2>Нет чатов</h2><p>Начните новый чат — настроить его можно потом, правым кликом.</p><button class="btn primary" id="mk">Новый чат</button></div>`;
+    $('#mk').onclick = newChat;
     return;
   }
   $('#main').innerHTML = `<div class="topbar" id="top"></div>
@@ -236,7 +236,7 @@ function renderComposer() {
   $('#cw').innerHTML = `<form class="composer" id="composer">
       <div class="attach-row" id="atts" hidden></div>
       <button type="button" class="c-plus" id="c-att" title="Прикрепить файл">${ic('plus', 20)}</button>
-      <textarea id="input" rows="1" placeholder="Сообщение для ${esc(b.name)}"></textarea>
+      <textarea id="input" rows="1" placeholder="${b.autoName ? 'Сообщение' : `Сообщение для ${esc(b.name)}`}"></textarea>
       <span id="go-slot"></span>
       <input type="file" id="c-file" multiple hidden />
     </form>`;
@@ -535,7 +535,24 @@ async function send(textOverride) {
   ta.value = '';
   ta.dispatchEvent(new Event('input'));
   renderAttachments();
+  const b = bot(S.botId);
+  if (b?.autoName) { // first message names the chat
+    const name = text.replace(/<file[\s\S]*$/, '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Чат';
+    S.state = await call('bot:update', b.id, { name, autoName: false });
+    renderTop(); renderSidebar();
+  }
   await call('messages:send', cid, text);
+}
+
+// "+" / ⌘N: a plain new chat right away, no bot form (customise later via right-click → «Настроить бота»).
+async function newChat() {
+  const blob = { shape: Math.floor(Math.random() * BLOB_SHAPES), color: BLOB_COLORS[Math.floor(Math.random() * 8)] };
+  const tools = { browser: false, files: false, http: false, schedule: false, handoff: false };
+  const r = await call('bot:create', { name: 'Новый чат', autoName: true, blob, color: blob.color, tools, pinned: false });
+  S.state = await api.call('state:get');
+  S.msgs[r.channelId] = [];
+  openBot(r.botId);
+  setTimeout(() => $('#input')?.focus(), 30);
 }
 
 // ---------- messages ----------
@@ -1074,7 +1091,7 @@ function renderTab(tab) {
     box.innerHTML = `<h3>Профиль</h3><form class="form" id="f">
       <div class="field"><label>Ваше имя</label><input type="text" name="userName" value="${esc(s.userName)}" /></div>
       <div><button class="btn primary" type="submit">Сохранить</button></div>
-      <div style="margin-top:20px;color:var(--fg-3);font-size:13px;line-height:1.9">⌘K — поиск · ⌘N — новый бот · ⌘, — настройки · правый клик по боту — меню</div></form>`;
+      <div style="margin-top:20px;color:var(--fg-3);font-size:13px;line-height:1.9">⌘K — поиск · ⌘N — новый чат · ⌘, — настройки · правый клик по боту — меню</div></form>`;
     $('#f').onsubmit = (e) => { e.preventDefault(); save(formObj()); };
   }
 }
