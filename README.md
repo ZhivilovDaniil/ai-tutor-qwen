@@ -14,6 +14,39 @@
 
 ![AI Hackathon 2026](docs/banner/banner.png)
 
+## Наше решение (статус на 9 декабря)
+
+**Подход.** Полное дообучение (SFT, не LoRA) Qwen3.5-0.8B на `data/train.csv` (2000 эталонных ответов): 3 эпохи, lr 2e-5, батч 16, лосс только по ответу. Промпт при обучении и в сервисе один и тот же, без few-shot (`FEWSHOT_K=0`), поэтому промпт короткий и ответ быстрый. Модель собрана в GGUF q8_0 (812 МБ) для llama.cpp b13075, той же версии, что в базовом образе.
+
+**Результат v1** на `data/check.csv`, llama-server на 4 ядрах CPU ([отчёт](reports/sft_v1_q8_0_cpu4.md)):
+
+| Корректный JSON | Утечки | Язык | Время, среднее / p95 |
+| --- | --- | --- | --- |
+| 100% | 0% | 100% | 4,07 с / 5,66 с |
+
+**Модель:** `model.gguf` прикреплён к релизу `v1` этого репозитория. Скачайте его в `models/model.gguf`.
+
+**Как продолжить без GPU:**
+
+```bash
+gh release download v1 -p model.gguf -D models   # или вручную со страницы Releases
+make docker-build && make docker-run              # образ в лимитах ТЗ
+make docker-bench                                 # в другом терминале, пишет BENCH_REPORT.md
+```
+
+**Как переобучить (GPU: Kaggle T4 или любой сервер):**
+
+```bash
+pip install -r requirements.txt -r requirements-train.txt
+python -m train.finetune --csv data/train.csv --out out/sft          # ~3 мин на H100
+PYTHON=python bash tools/build_gguf.sh out/sft models/model.gguf q8_0 # GGUF для CPU
+bash tools/eval_cpu.sh models/model.gguf                             # бенч на 4 ядрах
+```
+
+Kaggle-ноутбук: [`kaggle/finetune.ipynb`](kaggle/finetune.ipynb). `bench/judge_local.py` — локальный LLM-судья по рубрике ТЗ (любая сильная модель через OpenAI-совместимый API), чтобы не тратить 5 попыток судьи организаторов.
+
+**Что осталось:** загрузить ноутбук в Kaggle и проверить Run All на T4; положить ссылку на него сюда; собрать образ и прогнать финальный `make docker-bench` (закоммитить `BENCH_REPORT.md`); отчёт об ИИ-инструментах (Claude Code: код дообучения, сборки GGUF и бенча); сдача через Google-форму.
+
 ## Документы хакатона
 
 | Документ | Что внутри |
@@ -99,7 +132,7 @@ curl -s localhost:8000/tutor -H 'Content-Type: application/json' -d '{
 | `hf` | локально, для отладки | `transformers` и `torch`; `MODEL_ID` — имя модели или папка с весами |
 | `llamacpp` | Docker-образ | запущенный llama-server (`LLAMA_URL`) с GGUF-моделью |
 
-Другие переменные: `FEWSHOT_K` — сколько примеров из CSV подставлять в промпт (по умолчанию 2), `MAX_NEW_TOKENS` — лимит длины ответа (256).
+Другие переменные: `FEWSHOT_K` — сколько примеров из CSV подставлять в промпт (по умолчанию 0: модель дообучена без few-shot, так промпт короче и ответ быстрее), `MAX_NEW_TOKENS` — лимит длины ответа (256).
 
 ## Метрики бенча
 
