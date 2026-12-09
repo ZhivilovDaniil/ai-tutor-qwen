@@ -16,7 +16,9 @@ from app.tutor import user_message
 ROOT = Path(__file__).resolve().parent.parent
 CHAT_PROMPT = (ROOT / "prompts" / "chat.txt").read_text(encoding="utf-8").strip()
 HISTORY = 6        # сколько последних реплик уходит модели: короче промпт — быстрее ответ
-MAX_TOKENS = 160   # ответ в чате — 1–3 предложения
+MAX_TOKENS = 120   # ответ в чате — 1–3 предложения
+MAX_SENTENCES = 3
+STOP = ["\n\n"]    # модель без диалогов в обучении пишет абзац за абзацем: хватает первого
 KK_LETTERS = set("әғқңөұүһі")
 
 PHRASES = {
@@ -43,6 +45,20 @@ _ASK_ANSWER = re.compile(r"(скажи|назови|дай|напиши)\s+(мн
 
 # частые казахские слова без особых букв: «Жауабын айтшы» тоже казахский
 _KK_WORDS = re.compile(r"\b(жауап\w*|айтшы|неге|мен|сен|рахмет|түсінбедім)\b", re.I)
+
+
+# фразы, после которых маленькая модель обычно выдаёт ответ (даже если его обрезал лимит токенов)
+_ANSWER_PHRASE = re.compile(r"(правильн\w*|верн\w*)\s+ответ|ответ\s+(будет|равен|получится)|^\s*ответ\s*:|"
+                            r"дұрыс\s+жауап|жауабы\s*:", re.I)
+
+
+def tidy(raw: str, hide_answer: bool = True) -> str:
+    """Первый абзац, без размышлений и без фраз, подводящих к ответу; не длиннее MAX_SENTENCES."""
+    text = re.sub(r"<think>.*?(</think>|$)", "", raw or "", flags=re.S).strip()
+    text = text.split("\n\n", 1)[0].strip()
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    kept = [s for s in sentences if not (hide_answer and _ANSWER_PHRASE.search(s))][:MAX_SENTENCES]
+    return " ".join(kept).strip()
 
 
 def detect_language(text: str, default: str) -> str:
@@ -103,8 +119,9 @@ def chat_reply(req: dict, backend) -> dict:
     recent = turns[-HISTORY:]
     while recent and recent[0]["role"] != "user":
         recent = recent[1:]
-    raw = backend.complete(build_chat_messages(row, recent), max_tokens=MAX_TOKENS)
-    text = re.sub(r"<think>.*?(</think>|$)", "", raw or "", flags=re.S).strip()
+    raw = backend.complete(build_chat_messages(row, recent), max_tokens=MAX_TOKENS, stop=STOP)
+    # если ученик ответил верно, «это верный ответ» — похвала, а не утечка
+    text = tidy(raw, hide_answer=not is_same_answer(row["student_answer"], row["correct_answer"]))
     if acceptable(text, row, lang):
         return {"reply": text, "source": "model"}
     return {"reply": PHRASES["fallback"][lang], "source": "fallback"}

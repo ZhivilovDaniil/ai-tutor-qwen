@@ -17,8 +17,9 @@ class Fake:
     def __init__(self, text):
         self.text, self.calls = text, []
 
-    def complete(self, messages, max_tokens=None):
+    def complete(self, messages, max_tokens=None, stop=None):
         self.calls.append(messages)
+        self.stop = stop
         return self.text
 
 
@@ -54,6 +55,20 @@ def test_leak_and_wrong_language_fall_back():
     assert ask("Где ошибка?", Fake("Ответ примерно 0,583."))["source"] == "fallback"
     kk = ask("Қай жерде қателестім?", Fake("Ты сложил числители."))  # русский ответ на казахский вопрос
     assert kk["source"] == "fallback" and kk["reply"] == PHRASES["fallback"]["kk"]
+
+
+def test_reply_is_cut_to_first_paragraph_without_answer_phrases():
+    m = Fake("Ты сложил знаменатели. Найди общий знаменатель. Какой он?\n\nЕщё абзац.\n\nПравильный ответ: 1/3 + 1")
+    r = ask("Не понимаю, где ошибка", m)
+    assert r == {"reply": "Ты сложил знаменатели. Найди общий знаменатель. Какой он?", "source": "model"}
+    assert m.stop == ["\n\n"]
+    cut = ask("Где ошибка?", Fake("Сначала приведи к общему знаменателю. Правильный ответ будет 1/3 + 1"))
+    assert cut["reply"] == "Сначала приведи к общему знаменателю."
+    kk = ask("Қай жерде қателестім?", Fake("Бөлімдерді қостың. Дұрыс жауап: 7"))
+    assert kk["reply"] == "Бөлімдерді қостың."
+    assert ask("Где ошибка?", Fake("Правильный ответ: 1/3 + 1"))["source"] == "fallback"
+    right = ask("Я правильно решил?", Fake("Да, это верный ответ! Как ты нашёл общий знаменатель?"), student_answer="7/12")
+    assert right["reply"] == "Да, это верный ответ! Как ты нашёл общий знаменатель?"
 
 
 def test_history_is_trimmed_and_starts_with_user():
