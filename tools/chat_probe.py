@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import statistics
 import time
 
@@ -47,7 +48,7 @@ def main() -> None:
         return {"replies": len(items),
                 "model_share": round(sum(x["source"] == "model" for x in items) / len(items), 3),
                 "latency_avg_s": round(statistics.mean(lat), 2),
-                "latency_p95_s": lat[max(0, int(0.95 * len(lat)) - 1)],
+                "latency_p95_s": lat[max(0, math.ceil(0.95 * len(lat)) - 1)],
                 "chars_avg": round(statistics.mean(len(x["reply"]) for x in items))}
 
     result = {"summary": summary(log),
