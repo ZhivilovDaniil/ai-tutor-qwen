@@ -5,6 +5,7 @@
 Работает на любом GPU: bf16 там, где он есть (A100/H100), иначе fp16 (Kaggle T4).
 
   python -m train.finetune --csv data/train.csv --out out/sft
+  python -m train.finetune --csv data/train.csv --dialogs data/dialogs.jsonl --out out/sft  # + режим /chat
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ def load_model(model_id: str, dtype):
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--csv", nargs="+", default=["data/train.csv"])
+    p.add_argument("--dialogs", default="", help="JSONL с диалогами для POST /chat (train/make_dialogs.py)")
     p.add_argument("--out", default="out/sft")
     p.add_argument("--model", default=os.getenv("MODEL_ID", DEFAULT_MODEL_ID))
     p.add_argument("--epochs", type=float, default=3)
@@ -69,9 +71,29 @@ def main() -> None:
         labels = ([-100] * len(p_ids) + t_ids)[:args.max_len]
         return {"input_ids": ids, "labels": labels}
 
+    def encode_dialog(messages: list[dict]) -> list[dict]:
+        # по примеру на каждую реплику репетитора; промпт — как в сервисе при генерации
+        out = []
+        for i, m in enumerate(messages):
+            if m["role"] != "assistant":
+                continue
+            prompt = tok.apply_chat_template(messages[:i], tokenize=False,
+                                             add_generation_prompt=True, enable_thinking=False)
+            p_ids = tok(prompt, add_special_tokens=False)["input_ids"]
+            t_ids = tok(m["content"] + end, add_special_tokens=False)["input_ids"]
+            out.append({"input_ids": (p_ids + t_ids)[:args.max_len],
+                        "labels": ([-100] * len(p_ids) + t_ids)[:args.max_len]})
+        return out
+
     rows = load_rows(args.csv)
     random.shuffle(rows)
     data = [encode(r) for r in rows]
+    if args.dialogs:
+        with open(args.dialogs, encoding="utf-8") as f:
+            dialog_data = [x for line in f if line.strip() for x in encode_dialog(json.loads(line)["messages"])]
+        print(f"реплик из диалогов: {len(dialog_data)}", flush=True)
+        data += dialog_data
+        random.shuffle(data)
     print(f"примеров: {len(data)}; макс. длина: {max(len(d['input_ids']) for d in data)} токенов", flush=True)
 
     pad = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
