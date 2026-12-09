@@ -233,10 +233,10 @@ async function share() {
 // ---------- composer ----------
 function renderComposer() {
   const b = bot(S.botId);
-  $('#cw').innerHTML = `<form class="composer" id="composer">
+  $('#cw').innerHTML = `<div class="taskbar" id="taskbar" hidden></div><form class="composer" id="composer">
       <div class="attach-row" id="atts" hidden></div>
       <button type="button" class="c-plus" id="c-att" title="Прикрепить файл">${ic('plus', 20)}</button>
-      <textarea id="input" rows="1" placeholder="${b.autoName ? 'Сообщение' : `Сообщение для ${esc(b.name)}`}"></textarea>
+      <textarea id="input" rows="1" placeholder="${b.autoName || b.mode === 'tutor' ? 'Сообщение' : `Сообщение для ${esc(b.name)}`}"></textarea>
       <span id="go-slot"></span>
       <input type="file" id="c-file" multiple hidden />
     </form>`;
@@ -252,6 +252,7 @@ function renderComposer() {
   form.addEventListener('drop', (e) => { e.preventDefault(); form.classList.remove('drag'); addFiles(e.dataTransfer.files); });
   ta.addEventListener('paste', (e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } });
   renderAttachments();
+  renderTaskbar();
   renderGo();
   ta.focus();
 }
@@ -350,11 +351,22 @@ function showTutorReply(r) {
       <ol class="t-steps">${r.hint_steps.slice(0, shown).map((s, i) => `<li><span class="n">${i + 1}</span><span>${esc(s)}</span></li>`).join('')}</ol>
       ${done ? (r.check_question ? `<div class="t-check"><span>${T('check')}</span>${esc(r.check_question)}</div>` : '')
         : `<div class="t-more"><button class="btn sm" id="t-next">${T('next')} · ${shown + 1}/${r.hint_steps.length}</button><button class="t-link" id="t-all">${T('all')}</button></div>`}
-      <div class="t-ms">${(r.ms / 1000).toFixed(1)} с · Qwen3.5-0.8B</div></div></div>`;
+      <div class="t-ms"><button class="t-link" id="t-chat">Обсудить в чате</button><span>${(r.ms / 1000).toFixed(1)} с · Qwen3.5-0.8B</span></div></div></div>`;
+    $('#t-chat').onclick = () => discussInChat(r);
     if (!done) { $('#t-next').onclick = () => { shown++; draw(); }; $('#t-all').onclick = () => { shown = r.hint_steps.length; draw(); }; }
     const c = $('#t-conv'); c.scrollTop = c.scrollHeight;
   };
   draw();
+}
+
+// Open a plain chat with this task attached and the tutor's analysis as its first message.
+async function discussInChat(r) {
+  const st = S.tutor;
+  const task = { subject: st.subject, language: st.language, ...st.draft };
+  const text = [r.diagnosis, ...r.hint_steps.map((h, i) => `${i + 1}. ${h}`), r.check_question].filter(Boolean).join('\n\n');
+  S.view = null;
+  const c = await newChat({ name: task.task.replace(/\s+/g, ' ').slice(0, 40), task });
+  await call('chat:seed', c.channelId, c.botId, text);
 }
 
 async function checkTutor() {
@@ -544,15 +556,54 @@ async function send(textOverride) {
   await call('messages:send', cid, text);
 }
 
-// "+" / ⌘N: a plain new chat right away, no bot form (customise later via right-click → «Настроить бота»).
-async function newChat() {
+// "+" / ⌘N: a plain new chat right away, no bot form. Plain chats (mode 'tutor') talk to the tutor service POST /chat.
+async function newChat(opts = {}) {
   const blob = { shape: Math.floor(Math.random() * BLOB_SHAPES), color: BLOB_COLORS[Math.floor(Math.random() * 8)] };
   const tools = { browser: false, files: false, http: false, schedule: false, handoff: false };
-  const r = await call('bot:create', { name: 'Новый чат', autoName: true, blob, color: blob.color, tools, pinned: false });
+  const named = opts.name ? { name: opts.name } : { name: 'Новый чат', autoName: true };
+  const r = await call('bot:create', { ...named, mode: 'tutor', task: opts.task || null, blob, color: blob.color, tools, pinned: false });
   S.state = await api.call('state:get');
   S.msgs[r.channelId] = [];
   openBot(r.botId);
   setTimeout(() => $('#input')?.focus(), 30);
+  return r;
+}
+
+// Task strip above the composer of a plain chat: the context POST /chat needs.
+function renderTaskbar() {
+  const b = bot(S.botId);
+  const el = $('#taskbar');
+  if (!el) return;
+  if (b?.mode !== 'tutor') { el.hidden = true; return; }
+  el.hidden = false;
+  const t = b.task;
+  el.innerHTML = t?.task
+    ? `<button type="button" class="tb-card" id="tb-edit" title="Изменить задачу">${ic('file', 16)}<span class="tb-task">${esc(t.task)}</span><span class="tb-ans"><i class="ok"></i>${esc(t.correct_answer)}<i class="bad"></i>${esc(t.student_answer)}</span></button>`
+    : `<button type="button" class="tb-add" id="tb-edit">${ic('plus', 15)} Прикрепить задачу — репетитор разберёт её с вами</button>`;
+  $('#tb-edit').onclick = () => taskEditor(b);
+}
+
+function taskEditor(b) {
+  const t = b.task || { subject: 'math', language: 'ru' };
+  const opt = (list, v) => list.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('');
+  const m = modal(`<button class="ib m-close" data-x>${ic('x', 18)}</button><h3>Задача для чата</h3>
+    <form class="form" id="tkf">
+      <div class="row"><div class="field"><label>Предмет</label><select name="subject">${opt(SUBJECTS, t.subject)}</select></div>
+        <div class="field"><label>Язык</label><select name="language">${opt([['ru', 'Русский'], ['kk', 'Қазақша']], t.language)}</select></div></div>
+      <div class="field"><label>Условие</label><textarea name="task" required style="min-height:90px">${esc(t.task || '')}</textarea></div>
+      <div class="row"><div class="field"><label>Верный ответ</label><input type="text" name="correct_answer" required value="${esc(t.correct_answer || '')}" /></div>
+        <div class="field"><label>Ответ ученика</label><input type="text" name="student_answer" required value="${esc(t.student_answer || '')}" /></div></div>
+      <div class="help" style="color:var(--fg-3);font-size:13px">Верный ответ видит только репетитор — в чате он его не назовёт.</div>
+      <div class="foot-btns"><button type="button" class="btn" data-x2>Отмена</button><button type="submit" class="btn primary">Сохранить</button></div>
+    </form>`);
+  $$('[data-x],[data-x2]', m).forEach((x) => (x.onclick = closeModal));
+  $('#tkf').onsubmit = async (e) => {
+    e.preventDefault();
+    const task = Object.fromEntries(new FormData(e.target).entries());
+    S.state = await call('bot:update', b.id, { task });
+    closeModal();
+    renderTaskbar();
+  };
 }
 
 // ---------- messages ----------
@@ -648,8 +699,8 @@ function friendlyErr(text) {
   const t = String(text || '');
   const code = +(t.match(/\b(?:error|HTTP)\s+(\d{3})/i)?.[1] || 0);
   if (/not set/i.test(t)) return { t: 'Модель ещё не подключена', s: 'Укажите адрес модели в настройках — и можно болтать.' };
-  if (/fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET|network|socket/i.test(t)) return { t: 'Не достучался до модели', s: 'Сервер молчит: похоже, он выключен или адрес изменился. Запустите его и нажмите «Повторить».' };
-  if (/timeout|timed out|aborted/i.test(t)) return { t: 'Модель задумалась слишком надолго', s: 'Ответ не пришёл вовремя. Попробуйте ещё раз.' };
+  if (/недоступен|fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET|network|socket/i.test(t)) return { t: 'Не достучался до модели', s: 'Сервер молчит: похоже, он выключен или адрес изменился. Запустите его и нажмите «Повторить».' };
+  if (/думал дольше|timeout|timed out|aborted/i.test(t)) return { t: 'Модель задумалась слишком надолго', s: 'Ответ не пришёл вовремя. Попробуйте ещё раз.' };
   if (code === 401 || code === 403) return { t: 'Модель не пустила', s: 'Проверьте API ключ в настройках модели.' };
   if (code === 404) return { t: 'Модель не нашлась по этому адресу', s: 'Проверьте адрес и название модели в настройках.' };
   if (code === 429) return { t: 'Модель просит передышку', s: 'Слишком много запросов. Подождите немного и повторите.' };

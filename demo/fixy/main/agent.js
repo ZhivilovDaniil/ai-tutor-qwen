@@ -4,6 +4,7 @@ const { uid } = require('./store');
 const llm = require('./llm');
 const { toolsFor } = require('./tools');
 const { Computer } = require('./computer');
+const tutor = require('./tutor');
 
 const MAX_HANDOFF_DEPTH = 4;
 const clip = (s, n = 9000) => (s.length > n ? s.slice(0, n) + `\n…(${s.length - n} more chars truncated)` : s);
@@ -154,6 +155,7 @@ class Agent {
     const tools = toolsFor(bot);
     const messages = [{ role: 'system', content: this.systemPrompt(bot, channel) + (prompt ? llm.promptToolsBlock(tools) : '') }, ...this.history(bot, channelId)];
     let reply = null;
+    if (bot.mode === 'tutor') return this.tutorTurn(bot, channelId, ac, key);
     const ensureReply = () => (reply ||= this.post(channelId, { author: bot.id, text: '', streaming: true, thinkStart: Date.now() }));
     try {
       for (let step = 0; step < (Number(s.maxSteps) || 15); step++) {
@@ -212,6 +214,25 @@ class Agent {
       this.running.delete(key);
       this.emit('run:status', { channelId, botId, running: false });
       this.autoTitle(channelId).catch(() => {});
+    }
+  }
+
+  // Plain chats (bot.mode 'tutor') talk to the team's tutor service POST /chat instead of the agent LLM.
+  async tutorTurn(bot, channelId, ac, key) {
+    try {
+      const turns = this.store.msgs(channelId)
+        .filter((m) => m.kind === 'text' && m.text && !m.streaming && (m.author === 'user' || m.author === bot.id))
+        .map((m) => ({ role: m.author === 'user' ? 'user' : 'assistant', content: m.text }));
+      while (turns.length && turns[turns.length - 1].role !== 'user') turns.pop();
+      if (!turns.length) return;
+      const text = await tutor.chat(this.store.data.settings, bot.task || {}, turns, ac.signal);
+      if (text) this.post(channelId, { author: bot.id, text });
+    } catch (e) {
+      if (e.name === 'AbortError' || ac.signal.aborted) this.post(channelId, { author: bot.id, kind: 'notice', text: 'Stopped.' });
+      else this.post(channelId, { author: bot.id, kind: 'error', text: e.message });
+    } finally {
+      this.running.delete(key);
+      this.emit('run:status', { channelId, botId: bot.id, running: false });
     }
   }
 
