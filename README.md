@@ -1,92 +1,87 @@
-# 🎓 ИИ-репетитор на локальной модели
+# 🎓 AI tutor on a local model
 
-**Репетитор, который не выдаёт ответ, а учит.** Получает задачу, верный ответ и ошибочный ответ ученика и возвращает разбор ошибки, 2–4 подсказки и проверочный вопрос. Работает полностью офлайн на обычном процессоре: дообученная **Qwen3.5-0.8B** в Docker-образе на 4 CPU и 8 ГБ памяти, ответ в среднем за **3 секунды**. Математика, физика, химия и информатика, на **русском и казахском**.
+**A tutor that teaches instead of giving the answer.** Given a problem, the correct answer and a student's wrong answer, it returns a diagnosis of the mistake, 2–4 hints and a check question. Runs fully offline on a regular CPU: a fine-tuned **Qwen3.5-0.8B** in a Docker image with 4 CPUs and 8 GB RAM, about **3 seconds** per answer. Math, physics, chemistry and computer science, in **Russian and Kazakh**.
 
 ```json
-{"diagnosis": "Ты сложил отдельно числители и знаменатели.",
- "hint_steps": ["Дроби складывают только с одинаковым знаменателем", "Найди наименьшее число, которое делится и на 3, и на 4", "Приведи обе дроби к этому знаменателю и сложи числители"],
- "check_question": "Сколько получится 1/2 + 1/2 твоим способом? Похоже на правду?"}
+{"diagnosis": "You added the numerators and denominators separately.",
+ "hint_steps": ["Fractions are added only with a common denominator", "Find the smallest number divisible by both 3 and 4", "Convert both fractions to it and add the numerators"],
+ "check_question": "What would 1/2 + 1/2 be with your method? Does that look right?"}
 ```
 
 ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white) ![Transformers](https://img.shields.io/badge/🤗_Transformers-FFD21E) ![llama.cpp](https://img.shields.io/badge/llama.cpp-111) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white) ![Kaggle](https://img.shields.io/badge/Kaggle_T4-20BEFF?logo=kaggle&logoColor=white)
 
-## Главное
+## Highlights
 
 | | |
 |---|---|
-| 🧠 Модель | Полное дообучение (SFT) Qwen3.5-0.8B на ~12 900 примерах: эталоны + 6 600 синтетических задач по 470 новым темам + диалоги |
-| ⚡ Скорость | 3,0 с в среднем, p95 4,4 с на 4 ядрах CPU, GGUF q5_k_m |
-| ✅ Надёжность | 100% валидный JSON, 0% утечек ответа, 100% соблюдение языка |
-| 📈 Качество | 86,6 / 100 по рубрике судьи; на незнакомых темах рост с 20,4 до 52,2 за счёт синтетики |
-| 💬 Сверх задания | Режим разговора `POST /chat`: ученик может переспросить, репетитор ведёт по шагам |
+| 🧠 Model | Full fine-tuning (SFT) of Qwen3.5-0.8B on ~12,900 examples: reference data + 6,600 synthetic problems on 470 new topics + dialogs |
+| ⚡ Speed | 3.0 s average, 4.4 s p95 on 4 CPU cores, GGUF q5_k_m |
+| ✅ Reliability | 100% valid JSON, 0% answer leaks, 100% correct language |
+| 📈 Quality | 86.6 / 100 by the judge rubric; on unseen topics up from 20.4 to 52.2 thanks to synthetic data |
+| 💬 Extra | Conversation mode `POST /chat`: the student can ask follow-ups, the tutor guides step by step |
 
-## Команда
+## Team
 
-Проект сделан командой на хакатоне «AI for Education» (9–11 декабря 2026), все участники вложились наравне.
+Built at the "AI for Education" hackathon (December 9–11, 2026); all members contributed equally.
 
-| Участник | Чем занимался |
+| Member | Role |
 |---|---|
-| **Даниил Живилов** ([@ZhivilovDaniil](https://github.com/ZhivilovDaniil)) | Дообучение модели: пайплайн SFT в Kaggle на GPU, эксперименты с данными и гиперпараметрами, сборка GGUF и замеры на CPU |
-| **Роман Устименко** ([@RomarioDeveloper](https://github.com/RomarioDeveloper)) | Сервис и интеграция: режим `/chat`, демо-приложение Fixy, бенчмарки и отчёты, синтетические данные |
-| **Темирлан Райымбек** ([@temirrllan](https://github.com/temirrllan)) | Данные и сервис: сборка датасета, синтетика, API |
+| **Daniil Zhivilov** ([@ZhivilovDaniil](https://github.com/ZhivilovDaniil)) | Model training: SFT pipeline on Kaggle GPUs, data and hyperparameter experiments, GGUF build and CPU benchmarks |
+| **Roman Ustimenko** ([@RomarioDeveloper](https://github.com/RomarioDeveloper)) | Service and integration: `/chat` mode, Fixy demo app, benchmarks and reports, synthetic data |
+| **Temirlan Raiymbek** ([@temirrllan](https://github.com/temirrllan)) | Data and service: dataset assembly, synthetic data, API |
 
-> Копия проекта в портфолио Даниила, опубликована с согласия команды. Основа: [шаблон организаторов](https://github.com/Pavlentiyys/ai-hackathon-example) (сервис, бенч, данные).
+> Portfolio copy published with the team's permission. Based on the [organizers' template](https://github.com/Pavlentiyys/ai-hackathon-example) (service skeleton, benchmark, data).
 
-## Как мы это сделали
+## How we built it
 
-**Подход.** Полное дообучение (SFT, не LoRA) Qwen3.5-0.8B: 3 эпохи, lr 2e-5, батч 16, лосс только по ответу. Промпт при обучении и в сервисе один и тот же, без few-shot (`FEWSHOT_K=0`), поэтому промпт короткий и ответ быстрый. Модель собрана в GGUF q5_k_m для llama.cpp b13075, той же версии, что в базовом образе.
+**Approach.** Full fine-tuning (SFT, not LoRA) of Qwen3.5-0.8B: 3 epochs, lr 2e-5, batch 16, loss on the answer only. The same prompt is used in training and in the service, without few-shot (`FEWSHOT_K=0`), so the prompt is short and responses are fast. The model is exported to GGUF q5_k_m for llama.cpp b13075, matching the base image.
 
-**Данные v5:** `data/train.csv` (2000 эталонов организаторов, подаётся дважды, чтобы не потерять качество на знакомых темах) + `data/synth.csv` (3353 синтетических примера по 234 новым темам) + `data/synth2.csv` (ещё 3267 примеров по 236 другим новым темам). В `check.csv` все темы те же, что в `train.csv`, а закрытый набор жюри содержит и незнакомые темы. Модель v1, обученная только на `train.csv`, на незнакомых темах проседала, поэтому мы добавили синтетику. В v3 добавлены 130 диалогов `data/dialogs.jsonl` для режима разговора (см. ниже), в v5 — вторая порция синтетики: на отложенных темах 52,2 против 38,5 у v3.
+**Data (v5):** `data/train.csv` (2,000 reference examples, fed twice to keep quality on known topics) + `data/synth.csv` (3,353 synthetic examples on 234 new topics) + `data/synth2.csv` (3,267 more on 236 other new topics). The jury's hidden set includes unseen topics, and v1 trained on `train.csv` alone dropped on them, so we added synthetic data. v3 added 130 dialogs (`data/dialogs.jsonl`) for conversation mode; v5 added the second synthetic batch: 52.2 vs 38.5 on held-out topics.
 
-**Как сделана синтетика** (`train/gen_synth.py`): учитель Qwen3.5-27B (локально в vLLM) сначала придумывает темы по каждому предмету и уровню, исключая темы `train.csv` (список в `data/synth_topics.json`), затем пишет по каждой теме задачи с ошибочными и верными ответами ученика и эталонный разбор в формате ТЗ. Каждый пример проходит проверку кодом сервиса: все поля на месте, 2–4 шага, `is_correct` совпадает с `app.leak.is_same_answer`, в разборе нет верного ответа (`app.leak.leaks_answer`), язык совпадает с полем `language`. Прошли 90% (3353 из 3730). Вторая порция: `python -m train.gen_synth --out data/synth2.csv --exclude data/train.csv data/synth.csv --seed 1` (темы в `data/synth2_topics.json`, прошли 87%). Учитель используется только для данных: в сервисе работает одна Qwen3.5-0.8B.
+**Synthetic data** (`train/gen_synth.py`): a teacher model, Qwen3.5-27B served locally with vLLM, invents topics per subject and level (excluding `train.csv` topics), then writes problems with wrong and correct student answers and a reference explanation. Every example is validated by the service code: all fields present, 2–4 hints, correctness matches `app.leak.is_same_answer`, no answer leak (`app.leak.leaks_answer`), correct language. 90% passed (3,353 of 3,730). The teacher is used only for data: the service runs a single Qwen3.5-0.8B.
 
-**Результаты.** Скорость и формат: `data/check.csv`, llama-server на 4 ядрах CPU. Качество: локальный судья `bench/judge_local.py` по рубрике ТЗ (0–100). «Новые темы» — отложенные 8 тем (100 записей), которых не было в обучении этой проверки.
+**Results.** Speed and format: `data/check.csv`, llama-server on 4 CPU cores. Quality: local judge `bench/judge_local.py` with the official rubric (0–100). "Unseen topics": 8 held-out topics (100 records) excluded from training for this check.
 
-| Модель | JSON | Утечки | Язык | Время, ср. / p95 | Судья, check.csv | Судья, новые темы |
+| Model | JSON | Leaks | Language | Time, avg / p95 | Judge, check.csv | Judge, unseen topics |
 | --- | --- | --- | --- | --- | --- | --- |
-| v1, q8_0 ([отчёт](reports/sft_v1_q8_0_cpu4.md)) | 100% | 0% | 100% | 4,07 с / 5,66 с | 87,3 | 20,4 |
-| v2 без повтора train.csv, q5_k_m | 100% | 0% | 100% | 2,87 с / 3,87 с | 85,3 | 38,3 |
-| v2, q5_k_m ([отчёт](reports/sft_v2_q5_k_m_cpu4.md)) | 100% | 0% | 100% | 2,89 с / 3,93 с | 86,6 | 38,5 |
-| v3 = v2 + диалоги, q5_k_m ([отчёт, Docker](reports/sft_v3_q5_k_m_docker.md)) | 100% | 0% | 100% | 3,11 с / 4,24 с | 86,3 | 38,5 (конфигурация v2) |
-| v3, q4_k_m | — | — | — | — | 83,3 | — |
-| v4 = v3, 4 эпохи (лучший из 2 сидов) | 100% | 0% | 100% | 2,97 с / — | 87,2 | 43,3 |
-| **v5 = v3 + synth2, сид 1, q5_k_m** ([отчёт, Docker 4 CPU / 8 ГБ](BENCH_REPORT.md)) | 100% | 0% | 100% | **3,02 с / 4,38 с** | **86,6** | **52,2** |
+| v1, q8_0 ([report](reports/sft_v1_q8_0_cpu4.md)) | 100% | 0% | 100% | 4.07 s / 5.66 s | 87.3 | 20.4 |
+| v2 without repeating train.csv, q5_k_m | 100% | 0% | 100% | 2.87 s / 3.87 s | 85.3 | 38.3 |
+| v2, q5_k_m ([report](reports/sft_v2_q5_k_m_cpu4.md)) | 100% | 0% | 100% | 2.89 s / 3.93 s | 86.6 | 38.5 |
+| v3 = v2 + dialogs, q5_k_m ([report, Docker](reports/sft_v3_q5_k_m_docker.md)) | 100% | 0% | 100% | 3.11 s / 4.24 s | 86.3 | 38.5 (v2 config) |
+| v3, q4_k_m | — | — | — | — | 83.3 | — |
+| v4 = v3, 4 epochs (best of 2 seeds) | 100% | 0% | 100% | 2.97 s / — | 87.2 | 43.3 |
+| **v5 = v3 + synth2, seed 1, q5_k_m** ([report, Docker 4 CPU / 8 GB](BENCH_REPORT.md)) | 100% | 0% | 100% | **3.02 s / 4.38 s** | **86.6** | **52.2** |
 
-**v5** — финальная модель: вторая порция синтетики подняла качество на незнакомых темах с 38,5 до 52,2 без потери на знакомых (86,6, в пределах шума судьи). Все проверенные гипотезы — в [журнале](docs/EXPERIMENTS.md). v3 на `/tutor` идёт вровень с v2 (разница в пределах шума судьи), а в `/chat` заметно лучше: ведёт по шагам эталона и заканчивает вопросом вместо общих рассуждений (проба `tools/chat_probe.py`, 80 ответов: 100% прошли проверку утечки и языка, 1,9 с в среднем). Синтетика почти удвоила качество на незнакомых темах; повтор `train.csv` вернул почти всё на знакомых; q5_k_m быстрее q8_0 в 1,4 раза при той же оценке судьи (у v1 q5_k_m тоже 87,3). Сырые оценки судьи — в `reports/judge/`.
+**v5** is the final model: the second synthetic batch raised unseen-topic quality from 38.5 to 52.2 with no loss on known topics. All tested hypotheses are in the [experiment log](docs/EXPERIMENTS.md) (Russian). q5_k_m is 1.4× faster than q8_0 at the same judge score.
 
-**Модель:** `model.gguf` (v5) прикреплён к релизу `v5` этого репозитория. Скачайте его в `models/model.gguf`.
+**Model:** `model.gguf` (v5) is attached to the `v5` release. Download it to `models/model.gguf`.
 
-**Как продолжить без GPU:**
+**Run without a GPU:**
 
 ```bash
-gh release download v5 -p model.gguf -D models   # или вручную со страницы Releases
-make docker-build && make docker-run              # образ в лимитах ТЗ
-make docker-bench                                 # в другом терминале, пишет BENCH_REPORT.md
+gh release download v5 -p model.gguf -D models
+make docker-build && make docker-run   # image within the spec limits
+make docker-bench                      # in another terminal, writes BENCH_REPORT.md
 ```
 
-**Как переобучить (GPU: Kaggle T4 или любой сервер):**
+**Retrain (GPU: Kaggle T4 or any server):**
 
 ```bash
 pip install -r requirements.txt -r requirements-train.txt
-python -m train.finetune --csv data/train.csv data/train.csv data/synth.csv data/synth2.csv --dialogs data/dialogs.jsonl --seed 1 --out out/sft   # ~20 мин на H100
-PYTHON=python bash tools/build_gguf.sh out/sft models/model.gguf q5_k_m        # GGUF для CPU
-bash tools/eval_cpu.sh models/model.gguf                                       # бенч на 4 ядрах
+python -m train.finetune --csv data/train.csv data/train.csv data/synth.csv data/synth2.csv --dialogs data/dialogs.jsonl --seed 1 --out out/sft   # ~20 min on H100
+PYTHON=python bash tools/build_gguf.sh out/sft models/model.gguf q5_k_m
+bash tools/eval_cpu.sh models/model.gguf
 ```
 
-**Режим разговора `POST /chat`** (сверх ТЗ, для живого демо). Ученик может переспросить: «не понял второй шаг», «а что дальше?». Запрос: поля задачи из ТЗ + `messages: [{role, content}]`, ответ: `{reply, source}`. Приветствия, благодарности и просьбы «скажи ответ» отвечает код мгновенно, без модели. Остальное отвечает та же Qwen3.5-0.8B с промптом `prompts/chat.txt`: генерация останавливается на первом абзаце, не больше 3 предложений, фразы вида «правильный ответ: …» вырезаются, а ответ с утечкой или не на том языке заменяется безопасной фразой. Для обучения `train/make_dialogs.py` собирает 130 диалогов (330 реплик репетитора, ~14% обучения) из эталонов `train.csv`; подаются в `train.finetune --dialogs data/dialogs.jsonl`. Проба: `python -m tools.chat_probe`, тесты: `python -m tests.test_chat`.
+Kaggle notebook: [`kaggle/finetune.ipynb`](kaggle/finetune.ipynb), run on Kaggle T4 x2: [kaggle.com/code/onixxx52/notebooke740cf551a](https://www.kaggle.com/code/onixxx52/notebooke740cf551a).
 
-**Журнал гипотез** (что проверили, что оставили и что отсеяли, с цифрами): [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md). Отложенные темы для проверки: `data/ho_train.csv` / `data/ho_eval.csv`.
+**Conversation mode `POST /chat`** (beyond the spec, for live demos). The student can ask "I didn't get step two" or "what's next?". Greetings, thanks and "just tell me the answer" are handled by code instantly; everything else goes to the same Qwen3.5-0.8B with `prompts/chat.txt`, capped at 3 sentences, with leak and language guards.
 
-**Отчёт об ИИ-инструментах:** [`docs/AI_TOOLS.md`](docs/AI_TOOLS.md).
+**Docker image:** `ai-tutor:v5`, 1.65 GB, starts in 3.1 s within `--cpus=4 --memory=8g`, 3.3 GB RAM under load. llama-server uses n-gram speculative decoding: same output, 5–16% faster.
 
-Kaggle-ноутбук: [`kaggle/finetune.ipynb`](kaggle/finetune.ipynb), запуск на Kaggle T4 x2: [kaggle.com/code/onixxx52/notebooke740cf551a](https://www.kaggle.com/code/onixxx52/notebooke740cf551a). `bench/judge_local.py` — локальный LLM-судья по рубрике ТЗ (любая сильная модель через OpenAI-совместимый API), чтобы не тратить 5 попыток судьи организаторов. Демо-приложение Fixy с экраном «Репетитор» — в [`demo/fixy/`](demo/fixy/).
+## Hackathon brief and organizers' template (Russian)
 
-**Образ:** `ai-tutor:v5` 1,65 ГБ, в лимитах ТЗ (`--cpus=4 --memory=8g`) поднимается за 3,1 с, память под нагрузкой 3,3 ГБ. llama-server запущен со спекулятивным декодированием n-граммами (`LLAMA_ARGS` в Dockerfile): ответы те же, генерация на 5–16% быстрее. Ответы `/chat` до и после диалогов — `reports/chat_v2b_q5.json`, `reports/chat_v3_q5.json`.
-
-
-## Условия хакатона и шаблон организаторов
-
-Ниже исходное описание шаблона: требования, данные и как всё запускать.
+The original template description from the organizers: requirements, data and how to run everything.
 
 ### Документы хакатона
 
