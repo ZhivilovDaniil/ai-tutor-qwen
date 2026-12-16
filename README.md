@@ -26,7 +26,7 @@ Built at the "AI for Education" hackathon (December 9–11, 2026); all members c
 
 | Member | Role |
 |---|---|
-| **Daniil Zhivilov** ([@Dan52-dev](https://github.com/Dan52-dev)) | Model training: SFT pipeline on Kaggle GPUs, data and hyperparameter experiments, GGUF build and CPU benchmarks |
+| **Daniil Zhivilov** ([@DanZhivilov](https://github.com/DanZhivilov)) | Model training: SFT pipeline on Kaggle GPUs, data and hyperparameter experiments, GGUF build and CPU benchmarks |
 | **Roman Ustimenko** ([@RomarioDeveloper](https://github.com/RomarioDeveloper)) | Service and integration: `/chat` mode, Fixy demo app, benchmarks and reports, synthetic data |
 | **Temirlan Raiymbek** ([@temirrllan](https://github.com/temirrllan)) | Data and service: dataset assembly, synthetic data, API |
 
