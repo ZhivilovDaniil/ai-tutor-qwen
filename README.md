@@ -30,7 +30,7 @@
 | **Роман Устименко** ([@RomarioDeveloper](https://github.com/RomarioDeveloper)) | Сервис и интеграция: режим `/chat`, демо-приложение Fixy, бенчмарки и отчёты, синтетические данные |
 | **Темирлан Райымбек** ([@temirrllan](https://github.com/temirrllan)) | Данные и сервис: сборка датасета, синтетика, API |
 
-> Копия проекта в портфолио Даниила (оригинал: [RomarioDeveloper/ai-tutor](https://github.com/RomarioDeveloper/ai-tutor)), опубликована с согласия команды. Основа: [шаблон организаторов](https://github.com/Pavlentiyys/ai-hackathon-example) (сервис, бенч, данные).
+> Копия проекта в портфолио Даниила, опубликована с согласия команды. Основа: [шаблон организаторов](https://github.com/Pavlentiyys/ai-hackathon-example) (сервис, бенч, данные).
 
 ## Как мы это сделали
 
